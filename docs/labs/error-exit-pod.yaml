@@ -1,0 +1,35 @@
+# Pod de laboratorio negativo: reinicia por error (exit 1), NO por OOM. La alerta OOMKilled no debe disparar.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: err-test
+  namespace: dev
+  labels:
+    app.kubernetes.io/name: err-test
+    app.kubernetes.io/part-of: noc-observability-pipeline
+    environment: dev
+    purpose: lab-negativo-oomkilled
+spec:
+  restartPolicy: Always
+  automountServiceAccountToken: false
+  containers:
+    - name: err
+      image: ghcr.io/rodrigoyiyosc-cloud/noc-webhook-service@sha256:9a16a4bac4062e825ee3a9ad2f19d2a0bd5fd7434b3e019a253a6108efe7dd24
+      imagePullPolicy: IfNotPresent
+      command: ["python3", "-c"]
+      args:
+        - |
+          import time, sys
+          time.sleep(60)
+          sys.exit(1)
+      resources:
+        requests:
+          cpu: "10m"
+          memory: "32Mi"
+        limits:
+          cpu: "100m"
+          memory: "128Mi"
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
