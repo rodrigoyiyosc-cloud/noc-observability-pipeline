@@ -222,3 +222,57 @@ groups:
         annotations:
           summary: "Pod {{ $labels.pod }} no listo en {{ $labels.namespace }}"
           description: "El pod {{ $labels.pod }} del namespace {{ $labels.namespace }} lleva al menos 2 minutos sin estar listo (kube_pod_status_ready). Revisar con kubectl describe pod, logs --previous y los eventos del namespace."
+      
+      
+      # ─────────────────────────────────────────────────────────────
+      # Regla 5 (PM2-A7): contenedor reiniciado por OOMKilled en dev
+      # kube_pod_container_status_last_terminated_reason sigue en 1 mientras
+      # no haya otra terminación, así que sola dejaría la alerta pegada para siempre.
+      # Se combina con increase(restarts[5m]) > 0: solo hay serie si hubo un
+      # reinicio en los últimos 5 min Y la última causa fue OOMKilled.
+      # noDataState OK: "sin datos" aquí significa "no hubo OOM". Si kube-state-metrics
+      # deja de reportar, ya avisa la regla 4 (noDataState NoData).
+      # for 0s: un OOM es un evento discreto, no hace falta confirmarlo.
+      # ─────────────────────────────────────────────────────────────
+      - uid: k8s-pod-oomkilled-005
+        title: "Contenedor OOMKilled (dev)"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus_noc
+            model:
+              expr: max by (namespace, pod, container) ((increase(kube_pod_container_status_restarts_total{namespace="dev"}[5m]) > 0) and on (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace="dev", reason="OOMKilled"} == 1))
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              refId: C
+        noDataState: OK
+        execErrState: Alerting
+        for: 0s
+        labels:
+          severity: critical
+          team: noc
+          alert_type: pod_oomkilled
+        annotations:
+          summary: "Contenedor {{ $labels.container }} del pod {{ $labels.pod }} terminado por OOMKilled"
+          description: "El contenedor {{ $labels.container }} del pod {{ $labels.pod }} (namespace {{ $labels.namespace }}) se reinició en los últimos 5 min y su última terminación fue OOMKilled. Revisar con kubectl describe pod (Last State, Limits), logs --previous y el uso de memoria."
